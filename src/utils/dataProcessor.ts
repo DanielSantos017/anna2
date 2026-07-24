@@ -2,6 +2,7 @@ import * as xlsx from 'xlsx';
 import { PCA } from 'ml-pca';
 import fs from 'fs';
 import path from 'path';
+import { computeCorrelationMatrix, computeKMO, computeBartlett, varimaxRotation } from './statistics';
 
 export interface Respondent {
   id: number;
@@ -20,6 +21,9 @@ export interface PCAData {
   respondents: Respondent[];
   allGenders: string[];
   allIncomes: string[];
+  kmo: number;
+  bartlett: { chiSq: number, df: number, pValue: number };
+  rotatedLoadings: number[][];
 }
 
 export function loadAndAnalyzeData(numFactors: number = 3, genderFilter: string = 'All', incomeFilter: string = 'All'): PCAData {
@@ -100,26 +104,32 @@ export function loadAndAnalyzeData(numFactors: number = 3, genderFilter: string 
       variables: likertKeys.map(k => k.replace(/^\d+\.\s*/, '')),
       respondents: [],
       allGenders: Array.from(allGendersSet),
-      allIncomes: Array.from(allIncomesSet)
+      allIncomes: Array.from(allIncomesSet),
+      kmo: 0,
+      bartlett: { chiSq: 0, df: 0, pValue: 1 },
+      rotatedLoadings: []
     };
   }
 
   // Run PCA
   const pca = new PCA(matrix, { scale: true, center: true });
   
-  // Extract specified number of factors
   const ev = pca.getExplainedVariance();
   const expVar = Array.from(ev).slice(0, numFactors);
-  
-  const loadingsMatrix = pca.getLoadings();
-  const loadings = loadingsMatrix.to2DArray().map(row => row.slice(0, numFactors));
 
-  // Compute factor scores for each respondent
   const scoresMatrix = pca.predict(matrix);
-  const factorScores = scoresMatrix.to2DArray();
-  
+  const allLoadings = pca.getLoadings().to2DArray();
+  const loadings = allLoadings.map(row => row.slice(0, numFactors));
+
+  // Compute advanced statistics
+  const R = computeCorrelationMatrix(matrix);
+  const kmo = computeKMO(R);
+  const bartlett = computeBartlett(R, matrix.length);
+  const allRotated = varimaxRotation(allLoadings, 1000, 1e-5);
+  const rotatedLoadings = allRotated.map(row => row.slice(0, numFactors));
+
   respondents.forEach((r, i) => {
-    r.factors = factorScores[i].slice(0, numFactors);
+    r.factors = scoresMatrix.to2DArray()[i].slice(0, numFactors);
   });
 
   return {
@@ -128,6 +138,9 @@ export function loadAndAnalyzeData(numFactors: number = 3, genderFilter: string 
     variables: likertKeys.map(k => k.replace(/^\d+\.\s*/, '')),
     respondents,
     allGenders: Array.from(allGendersSet),
-    allIncomes: Array.from(allIncomesSet)
+    allIncomes: Array.from(allIncomesSet),
+    kmo,
+    bartlett,
+    rotatedLoadings
   };
 }

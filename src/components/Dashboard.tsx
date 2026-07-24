@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { getAnalysisData } from '@/actions/analyze';
 import { PCAData } from '@/utils/dataProcessor';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer, ScatterChart, Scatter, ZAxis } from 'recharts';
-import { Moon, Sun, Settings, BarChart2, Users, LayoutDashboard, SlidersHorizontal } from 'lucide-react';
+import { Moon, Sun, Settings, BarChart2, Users, LayoutDashboard, SlidersHorizontal, CheckSquare, RefreshCw } from 'lucide-react';
 import clsx from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
@@ -23,7 +23,7 @@ export default function Dashboard() {
   const [scatterY, setScatterY] = useState<number>(1);
   
   // Tabs
-  const [activeTab, setActiveTab] = useState<'overview' | 'demographics'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'demographics' | 'validation' | 'varimax'>('overview');
   
   // Filters
   const [selectedGender, setSelectedGender] = useState<string>('All');
@@ -87,6 +87,15 @@ export default function Dashboard() {
     return obj;
   });
 
+  // Prepare data for Varimax Loadings Chart
+  const varimaxChartData = data.variables.map((v, i) => {
+    const obj: any = { name: `Q${i + 6}` };
+    (data.rotatedLoadings[i] || []).forEach((l, factorIdx) => {
+      obj[`Fator ${factorIdx + 1}`] = parseFloat(l.toFixed(3));
+    });
+    return obj;
+  });
+
   // Prepare data for Scatter
   const scatterData = filteredRespondents.map(r => ({
     id: r.id,
@@ -134,6 +143,20 @@ export default function Dashboard() {
           >
             <Users className="w-4 h-4" />
             Demografia
+          </button>
+          <button 
+            onClick={() => setActiveTab('validation')}
+            className={cn("flex items-center gap-3 px-3 py-2 rounded-md font-medium transition-colors w-full", activeTab === 'validation' ? "bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground hover:bg-muted")}
+          >
+            <CheckSquare className="w-4 h-4" />
+            Validação (KMO)
+          </button>
+          <button 
+            onClick={() => setActiveTab('varimax')}
+            className={cn("flex items-center gap-3 px-3 py-2 rounded-md font-medium transition-colors w-full", activeTab === 'varimax' ? "bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground hover:bg-muted")}
+          >
+            <RefreshCw className="w-4 h-4" />
+            Rotação Varimax
           </button>
         </nav>
         <div className="p-4 border-t border-border flex flex-col gap-4">
@@ -286,7 +309,7 @@ export default function Dashboard() {
                 </Card>
               </div>
             </>
-          ) : (
+          ) : activeTab === 'demographics' ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <Card className="p-6 h-80 flex flex-col">
                 <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-4">Distribuição por Gênero</h3>
@@ -345,6 +368,91 @@ export default function Dashboard() {
                       <Bar dataKey="count" fill="#94a3b8" radius={[0, 4, 4, 0]} barSize={24} />
                     </BarChart>
                   </ResponsiveContainer>
+                </div>
+              </Card>
+            </div>
+          ) : activeTab === 'validation' ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <Card className="p-8 flex flex-col justify-center items-center text-center gap-4">
+                <CheckSquare className={cn("w-12 h-12", data.kmo > 0.6 ? "text-green-500" : "text-red-500")} />
+                <div>
+                  <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-2">Índice KMO (Kaiser-Meyer-Olkin)</h3>
+                  <div className="text-5xl font-light text-foreground mb-2">
+                    {data.kmo.toFixed(3)}
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    {data.kmo > 0.8 ? "Excelente: Os dados são altamente adequados para a Análise Fatorial." : 
+                     data.kmo > 0.6 ? "Aceitável: Os dados são adequados para a Análise Fatorial." : 
+                     "Inadequado: A base não possui correlações fortes suficientes."}
+                  </p>
+                </div>
+              </Card>
+
+              <Card className="p-8 flex flex-col justify-center items-center text-center gap-4">
+                <BarChart2 className={cn("w-12 h-12", data.bartlett.pValue < 0.05 ? "text-green-500" : "text-red-500")} />
+                <div>
+                  <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-2">Teste de Esfericidade de Bartlett</h3>
+                  <div className="text-4xl font-light text-foreground mb-4">
+                    p {data.bartlett.pValue < 0.001 ? "< 0.001" : `= ${data.bartlett.pValue.toFixed(3)}`}
+                  </div>
+                  <div className="flex gap-4 justify-center text-sm text-muted-foreground mb-4">
+                    <span>Qui-Quadrado: {data.bartlett.chiSq.toFixed(1)}</span>
+                    <span>GL: {data.bartlett.df}</span>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    {data.bartlett.pValue < 0.05 ? "Significativo: Rejeita a hipótese nula de matriz identidade." : "Não Significativo: As variáveis não estão correlacionadas na população."}
+                  </p>
+                </div>
+              </Card>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-6">
+              <Card className="col-span-1 p-6 h-96 flex flex-col">
+                <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-4">Cargas Fatoriais Rotacionadas (Varimax)</h3>
+                <div className="flex-1 w-full min-h-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={varimaxChartData} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }} />
+                      <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }} />
+                      <RechartsTooltip 
+                        cursor={{fill: 'var(--muted)'}}
+                        contentStyle={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)', borderRadius: '8px', color: 'var(--foreground)' }} 
+                      />
+                      <Legend iconType="circle" wrapperStyle={{ fontSize: '12px' }} />
+                      {Array.from({length: numFactors}).map((_, i) => (
+                        <Bar key={i} dataKey={`Fator ${i + 1}`} fill={i === 0 ? 'var(--primary)' : i === 1 ? '#94a3b8' : '#cbd5e1'} radius={[2, 2, 0, 0]} />
+                      ))}
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </Card>
+              
+              <Card className="col-span-1 p-6 flex flex-col">
+                <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-4">Matriz de Cargas Rotacionadas</h3>
+                <div className="flex-1 overflow-auto rounded-lg border border-border min-h-0">
+                  <table className="w-full text-sm text-left text-foreground">
+                    <thead className="text-xs uppercase bg-muted/50 text-muted-foreground sticky top-0 z-10">
+                      <tr>
+                        <th className="px-4 py-3 font-semibold">Variável</th>
+                        {Array.from({length: numFactors}).map((_, i) => (
+                          <th key={i} className="px-4 py-3 font-semibold">Fator ${i + 1}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.variables.map((v, i) => (
+                        <tr key={i} className="border-b border-border hover:bg-muted/30 transition-colors">
+                          <td className="px-4 py-3 font-medium truncate max-w-[200px]" title={v}>{`Q${i + 6}`}</td>
+                          {(data.rotatedLoadings[i] || []).map((l, fIdx) => (
+                            <td key={fIdx} className={cn("px-4 py-3", Math.abs(l) > 0.5 ? "text-primary font-semibold" : "text-muted-foreground")}>
+                              {l.toFixed(3)}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </Card>
             </div>
